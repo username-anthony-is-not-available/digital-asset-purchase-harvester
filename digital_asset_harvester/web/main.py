@@ -1,10 +1,13 @@
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from ..telemetry.prometheus import record_http_request, render_prometheus
 from .api import _save_tasks
 from .api import router as api_router
 from .api import tasks
@@ -62,6 +65,25 @@ templates = Jinja2Templates(directory="digital_asset_harvester/web/templates")
 app.include_router(api_router, prefix="/api")
 
 
+@app.middleware("http")
+async def prometheus_middleware(request: Request, call_next):
+    """Record API request counts and response times for Prometheus.
+
+    The ``/metrics`` endpoint itself is not recorded: a Prometheus scrape
+    every 15s would otherwise dominate the request counts.
+    """
+    start = time.perf_counter()
+    response = await call_next(request)
+    if request.url.path != "/metrics":
+        record_http_request(
+            request.method,
+            request.url.path,
+            response.status_code,
+            time.perf_counter() - start,
+        )
+    return response
+
+
 @app.get("/")
 async def root(request: Request):
     return templates.TemplateResponse(request, "index.html")
@@ -74,6 +96,15 @@ async def status_page(request: Request, task_id: str):
 
 @app.get("/metrics")
 async def metrics_page(request: Request):
+    """Serve the metrics dashboard, or Prometheus exposition text.
+
+    Prometheus scrapes request ``text/plain``; browsers get the HTML
+    dashboard. The scrape endpoint is ``GET /metrics`` with an
+    ``Accept: text/plain`` header (e.g. ``curl -H 'Accept: text/plain'
+    localhost:8000/metrics``).
+    """
+    if "text/plain" in request.headers.get("accept", ""):
+        return PlainTextResponse(render_prometheus(), media_type="text/plain; version=0.0.4")
     return templates.TemplateResponse(request, "metrics.html")
 
 

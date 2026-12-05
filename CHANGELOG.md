@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Prometheus Monitoring**: Dependency-free Prometheus exposition at `GET /metrics` (with `Accept: text/plain`; browsers still get the HTML dashboard). Emits `http_requests_total{method, path, status}`, the `http_request_duration_seconds{method, path}` histogram, and `app_uptime_seconds`; path labels are normalized (UUID/numeric segments become `{id}`) and the scrape itself is not recorded.
 - **CLI Interface Versioning**: Introduced `--version` / `-v` flag to the CLI interface and exposed `__version__` in the package for API stability and script backward compatibility.
 - **New Exchange Extractors**: Added specialized regex-based extractors for Bitstamp and Bitfinex to improve extraction speed and accuracy.
 - **Enhanced FX Rate Service**: Improved `FXRateService` with robust date parsing via `dateutil.parser` and a reliable retry mechanism for external API calls.
