@@ -536,6 +536,30 @@ metrics.increment("emails_processed")
 log_event(logger, "demo_event", status="ok")
 ```
 
+### Prometheus Metrics
+
+The web UI exposes Prometheus metrics for API request counts and
+response times — no extra dependency, the exposition format is rendered
+by the built-in telemetry registry:
+
+```sh
+# Scrape endpoint (Prometheus uses Accept: text/plain)
+curl -H 'Accept: text/plain' http://localhost:8000/metrics
+```
+
+Series emitted:
+
+- `http_requests_total{method, path, status}` — total HTTP requests
+- `http_request_duration_seconds{method, path}` — response-time histogram
+  (buckets 5ms–10s, plus `_sum` / `_count`)
+- `app_uptime_seconds` — seconds since the process started
+
+Path labels are normalized (UUID / numeric segments become `{id}`) so
+cardinality stays bounded, and the scrape itself is not recorded.
+Visiting `/metrics` in a browser still shows the HTML System Metrics
+Dashboard; the per-task harvesting counters remain available as JSON at
+`GET /api/metrics`.
+
 ## Virtual Environment Management
 
 ### Creating a New Environment

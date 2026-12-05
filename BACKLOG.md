@@ -25,6 +25,7 @@ This backlog tracks the project milestones and upcoming tasks for the Digital As
 
 ## ✅ Completed (Recent Milestones)
 
+- [x] Prometheus monitoring: `http_requests_total` and `http_request_duration_seconds` exposition at `GET /metrics` (fixes #215).
 - [x] Koinly Universal CSV Export support.
 - [x] Token balance verification via `blockchain-core`.
 - [x] Batch processing support for `.eml` files.
