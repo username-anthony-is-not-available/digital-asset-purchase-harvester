@@ -1,8 +1,20 @@
 """Output utilities for digital_asset_harvester."""
 
-from .csv_writer import write_purchase_data_to_csv
+from .csv_writer import (
+    CSV_HEADER,
+    CsvValidationError,
+    CsvValidationIssue,
+    validate_purchase_csv,
+    validate_purchase_records,
+    write_purchase_data_to_csv,
+)
 
 __all__ = [
+    "CSV_HEADER",
+    "CsvValidationError",
+    "CsvValidationIssue",
+    "validate_purchase_csv",
+    "validate_purchase_records",
     "write_purchase_data_to_csv",
 ]
 
