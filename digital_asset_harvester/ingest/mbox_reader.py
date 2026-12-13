@@ -1,5 +1,6 @@
 import logging
 import mailbox
+import os
 from typing import Any, Generator, Optional
 
 from .email_parser import message_to_dict
@@ -31,7 +32,7 @@ class MboxDataExtractor:
         try:
             return len(self._open())
         except Exception as e:
-            logger.debug(f"Error getting mbox length: {e}")
+            logger.warning("Could not read mbox %s to count messages: %s", os.path.basename(self.mbox_file), e)
             return 0
 
     def extract_emails(self, raw: bool = False) -> Any:
@@ -39,7 +40,7 @@ class MboxDataExtractor:
         try:
             opened = self._open()
         except Exception as e:
-            logger.debug(f"Error opening mbox: {e}")
+            logger.warning("Could not open mbox %s: %s", os.path.basename(self.mbox_file), e)
             opened = []
         return MboxEmailsIterable(self.mbox_file, raw, mbox=opened)
 
@@ -56,7 +57,7 @@ class MboxEmailsIterable:
         try:
             self.mbox = mailbox.mbox(self.mbox_file)
         except Exception as e:
-            logger.debug(f"Error opening mbox: {e}")
+            logger.warning("Could not open mbox %s: %s", os.path.basename(self.mbox_file), e)
             self.mbox = []
 
     def __len__(self) -> int:
@@ -66,8 +67,36 @@ class MboxEmailsIterable:
             return 0
 
     def __iter__(self) -> Generator[Any, None, None]:
-        for message in self.mbox:
-            if self.raw:
-                yield message.as_string()
-            else:
-                yield message_to_dict(message)
+        total = len(self)
+        logger.info(
+            "Reading %d message(s) from mbox %s (raw=%s)",
+            total,
+            os.path.basename(self.mbox_file),
+            self.raw,
+        )
+        parsed = 0
+        skipped = 0
+        for index, message in enumerate(self.mbox, start=1):
+            try:
+                email = message.as_string() if self.raw else message_to_dict(message)
+            except Exception as e:
+                # One malformed message should not lose the rest of the file;
+                # log its position so it can be found and inspected.
+                skipped += 1
+                logger.warning(
+                    "Skipping message %d/%d in %s: failed to parse (%s: %s)",
+                    index,
+                    total,
+                    os.path.basename(self.mbox_file),
+                    type(e).__name__,
+                    e,
+                )
+                continue
+            parsed += 1
+            yield email
+        logger.info(
+            "Finished mbox %s: %d message(s) parsed, %d skipped",
+            os.path.basename(self.mbox_file),
+            parsed,
+            skipped,
+        )
