@@ -4,6 +4,7 @@ import os
 from typing import Any, Generator, Optional
 
 from .email_parser import message_to_dict
+from .mbox_validation import MboxValidationResult, validate_mbox_file
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,12 @@ class MboxDataExtractor:
         except Exception as e:
             logger.warning("Could not read mbox %s to count messages: %s", os.path.basename(self.mbox_file), e)
             return 0
+
+    def validate(self) -> MboxValidationResult:
+        """Validate the mbox file's format/schema before processing it."""
+        result = validate_mbox_file(self.mbox_file)
+        result.log(os.path.basename(self.mbox_file))
+        return result
 
     def extract_emails(self, raw: bool = False) -> Any:
         """Returns an iterable that yields emails from the mbox file."""

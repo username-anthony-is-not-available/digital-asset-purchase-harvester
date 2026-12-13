@@ -241,6 +241,14 @@ def process_mbox_file(task_id: str, temp_path: str, logger_factory: StructuredLo
 
     try:
         mbox_reader = MboxDataExtractor(temp_path)
+        validation = mbox_reader.validate()
+        if not validation.valid:
+            logger.warning(
+                "Mbox validation found %d error(s) for task %s; processing will continue "
+                "but results may be incomplete",
+                len(validation.errors),
+                task_id,
+            )
         emails = mbox_reader.extract_emails(raw=settings.enable_multiprocessing)
 
         purchases, metrics = process_emails(

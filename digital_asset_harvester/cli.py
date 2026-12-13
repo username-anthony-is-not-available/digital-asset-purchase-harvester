@@ -981,6 +981,14 @@ def run(argv: Optional[list[str]] = None) -> int:
         else:
             logger.info(f"Loading emails from {args.mbox_file}...")
             mbox_reader = MboxDataExtractor(args.mbox_file)
+            validation = mbox_reader.validate()
+            if not validation.valid:
+                logger.warning(
+                    "Mbox validation found %d error(s) in %s; processing will continue "
+                    "but results may be incomplete",
+                    len(validation.errors),
+                    args.mbox_file,
+                )
             emails = mbox_reader.extract_emails(raw=settings.enable_multiprocessing)
             _process_and_save_results(
                 emails,
