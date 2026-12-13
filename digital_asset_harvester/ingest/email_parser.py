@@ -4,10 +4,24 @@ from email.header import decode_header, make_header
 from typing import Any, Dict
 
 
+# Precompiled once at import: strip_html_tags runs per HTML email body, and
+# re-compiling (or relying on the re cache) on every call is wasted work when
+# processing large mbox files.
+_SCRIPT_STYLE_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
+_BLOCK_TAG_RE = re.compile(r"<(p|br|div|tr|h1|h2|h3|h4|h5|h6)[^>]*>", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+_BLANK_LINES_RE = re.compile(r"\n\s*\n")
+
+
 def decode_header_value(value: str) -> str:
     """Safely decodes email header values."""
     if not value:
         return ""
+    if "=?" not in value:
+        # Fast path: no RFC 2047 encoded-word, so decode_header/make_header
+        # would return the value unchanged. This is the common case and runs
+        # three times per email (subject/from/date).
+        return str(value)
     try:
         return str(make_header(decode_header(value)))
     except (ValueError, TypeError, HeaderParseError):
@@ -23,11 +37,11 @@ class HeaderParseError(Exception):
 def strip_html_tags(html: str) -> str:
     """Basic HTML tag stripping using regex."""
     # Remove script and style elements
-    html = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.DOTALL | re.IGNORECASE)
+    html = _SCRIPT_STYLE_RE.sub("", html)
     # Replace common block elements with newlines to preserve some structure
-    html = re.sub(r"<(p|br|div|tr|h1|h2|h3|h4|h5|h6)[^>]*>", "\n", html, flags=re.IGNORECASE)
+    html = _BLOCK_TAG_RE.sub("\n", html)
     # Remove all remaining tags
-    text = re.sub(r"<[^>]+>", "", html)
+    text = _TAG_RE.sub("", html)
     # Unescape common entities
     text = (
         text.replace("&nbsp;", " ")
@@ -37,7 +51,7 @@ def strip_html_tags(html: str) -> str:
         .replace("&quot;", '"')
     )
     # Cleanup whitespace
-    text = re.sub(r"\n\s*\n", "\n\n", text)
+    text = _BLANK_LINES_RE.sub("\n\n", text)
     return text.strip()
 
 
@@ -63,7 +77,7 @@ def extract_body(message: email.message.Message) -> str:
                             return plain_text
                 except (UnicodeDecodeError, AttributeError):
                     pass
-            elif content_type == "text/html":
+            elif content_type == "text/html" and not html_content:
                 try:
                     payload = part.get_payload(decode=True)
                     if payload:
