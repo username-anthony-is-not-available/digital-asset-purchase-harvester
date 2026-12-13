@@ -688,6 +688,24 @@ async def export_cra_pdf(task_id: str):
     )
 
 
+def _save_upload_sync(upload: UploadFile, dest_path: str) -> None:
+    """Copy an uploaded file to disk (blocking; run via _save_upload)."""
+    with open(dest_path, "wb") as f:
+        shutil.copyfileobj(upload.file, f)
+
+
+async def _save_upload(upload: UploadFile, dest_path: str) -> None:
+    """Save an upload without blocking the event loop.
+
+    Email processing already runs in BackgroundTasks, but the upload copy
+    itself was synchronous inside the async handler: copying a large mbox
+    stalled every other request (status polls, websockets) until it
+    finished. Offload the copy to a worker thread instead. The file is
+    streamed by copyfileobj, so large uploads are not loaded into memory.
+    """
+    await asyncio.to_thread(_save_upload_sync, upload, dest_path)
+
+
 @router.post("/upload")
 async def upload_files(
     background_tasks: BackgroundTasks,
@@ -697,20 +715,20 @@ async def upload_files(
     task_id = str(uuid.uuid4())
 
     # Check if we have a single mbox file
-    if len(files) == 1 and files[0].filename.endswith(".mbox"):
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".mbox") as temp_file:
-            shutil.copyfileobj(files[0].file, temp_file)
-            temp_path = temp_file.name
+    if len(files) == 1 and (files[0].filename or "").endswith(".mbox"):
+        fd, temp_path = tempfile.mkstemp(suffix=".mbox")
+        os.close(fd)
+        await _save_upload(files[0], temp_path)
         background_tasks.add_task(process_mbox_file, task_id, temp_path, logger_factory)
     else:
         # Otherwise, assume they are .eml files (or a mix, we will filter in background)
         temp_dir = tempfile.mkdtemp()
+        saves = []
         for file in files:
             # Sanitize filename to prevent directory traversal
-            filename = os.path.basename(file.filename)
-            file_path = os.path.join(temp_dir, filename)
-            with open(file_path, "wb") as f:
-                shutil.copyfileobj(file.file, f)
+            filename = os.path.basename(file.filename or "upload.eml")
+            saves.append(_save_upload(file, os.path.join(temp_dir, filename)))
+        await asyncio.gather(*saves)
         background_tasks.add_task(process_eml_files, task_id, temp_dir, logger_factory)
 
     return RedirectResponse(url=f"/status/{task_id}", status_code=303)
