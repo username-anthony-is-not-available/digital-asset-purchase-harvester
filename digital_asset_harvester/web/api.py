@@ -22,10 +22,11 @@ from ..exporters.cra import CRAReportGenerator, write_purchase_data_to_cra_pdf
 from ..exporters.cryptotaxcalculator import CryptoTaxCalculatorReportGenerator
 from ..exporters.koinly import KoinlyReportGenerator
 from ..ingest import GmailClient, ImapClient, OutlookClient
-from ..telemetry import MetricsTracker, StructuredLoggerFactory
+from ..telemetry import StructuredLoggerFactory
 from ..utils.data_utils import denormalize_from_frontend, normalize_for_frontend
 from ..utils.fx_rates import fx_service
 from ..utils.sync_state import SyncState
+from .auth import AUTH_COOKIE_NAME, verify_session_token
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -785,6 +786,9 @@ async def get_status(task_id: str):
 
 @router.websocket("/ws/{task_id}")
 async def websocket_endpoint(websocket: WebSocket, task_id: str):
+    if not verify_session_token(websocket.cookies.get(AUTH_COOKIE_NAME)):
+        await websocket.close(code=4401)
+        return
     await manager.connect(task_id, websocket)
     try:
         # Send initial state

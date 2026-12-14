@@ -1,12 +1,19 @@
-from unittest.mock import MagicMock, patch
-
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from digital_asset_harvester.web.api import tasks
+from digital_asset_harvester.web.auth import (
+    AUTH_COOKIE_NAME,
+    AUTH_TOKEN,
+    SESSION_TTL_SECONDS,
+    create_session_token,
+    verify_session_token,
+)
 from digital_asset_harvester.web.main import app
 
 client = TestClient(app)
+client.post("/auth/login", data={"token": AUTH_TOKEN, "next": "/"}, follow_redirects=False)
 
 
 @pytest.fixture(scope="session")
@@ -113,10 +120,97 @@ def test_approve_batch(mock_task_id):
 
 
 def test_update_record_not_found(mock_task_id):
-    response = client.put(f"/api/task/non-existent/records/0", json={})
+    response = client.put("/api/task/non-existent/records/0", json={})
     assert response.status_code == 404
 
 
 def test_update_record_out_of_bounds(mock_task_id):
     response = client.put(f"/api/task/{mock_task_id}/records/999", json={})
     assert response.status_code == 404
+
+
+def test_private_task_endpoints_require_authentication(mock_task_id):
+    anonymous_client = TestClient(app)
+
+    status_response = anonymous_client.get(f"/api/status/{mock_task_id}")
+    export_response = anonymous_client.get(f"/api/export/json/{mock_task_id}")
+    mutation_response = anonymous_client.put(f"/api/task/{mock_task_id}/records/0/approve")
+
+    assert status_response.status_code == 401
+    assert status_response.json() == {"detail": "Authentication required"}
+    assert export_response.status_code == 401
+    assert mutation_response.status_code == 401
+
+
+def test_private_page_redirects_to_login():
+    response = TestClient(app).get("/", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/login?next=")
+
+
+def test_task_websocket_requires_authentication():
+    anonymous_client = TestClient(app)
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with anonymous_client.websocket_connect("/api/ws/private-task"):
+            pytest.fail("unauthenticated WebSocket unexpectedly connected")
+
+    assert exc_info.value.code == 4401
+
+
+def test_bearer_token_authenticates_api_clients():
+    response = TestClient(app).get(
+        "/api/metrics",
+        headers={"Authorization": f"Bearer {AUTH_TOKEN}"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_invalid_login_does_not_create_a_session():
+    anonymous_client = TestClient(app)
+    response = anonymous_client.post(
+        "/auth/login",
+        data={"token": "incorrect-token", "next": "/"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 401
+    assert AUTH_COOKIE_NAME not in anonymous_client.cookies
+    assert anonymous_client.get("/api/metrics").status_code == 401
+
+
+def test_login_issues_http_only_strict_cookie_and_blocks_external_redirects():
+    anonymous_client = TestClient(app)
+    response = anonymous_client.post(
+        "/auth/login",
+        data={"token": AUTH_TOKEN, "next": "https://attacker.example/"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    set_cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in set_cookie
+    assert "samesite=strict" in set_cookie
+    assert anonymous_client.get("/api/metrics").status_code == 200
+
+
+def test_logout_clears_session_cookie():
+    response = client.post("/auth/logout", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+    assert AUTH_COOKIE_NAME not in client.cookies
+    assert client.get("/api/metrics").status_code == 401
+    client.post("/auth/login", data={"token": AUTH_TOKEN, "next": "/"}, follow_redirects=False)
+
+
+def test_signed_session_rejects_tampering_and_expiration():
+    now = 1_000_000
+    token = create_session_token(now)
+
+    assert verify_session_token(token, now=now + 1)
+    assert not verify_session_token(token + "x", now=now + 1)
+    assert not verify_session_token(token, now=now + SESSION_TTL_SECONDS)

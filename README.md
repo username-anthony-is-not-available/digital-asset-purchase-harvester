@@ -104,6 +104,19 @@ python -m digital_asset_harvester.web.run
 
 The web interface will be available at `http://localhost:8000`
 
+### Web UI access and privacy
+
+The web server listens on `127.0.0.1` by default and requires a login token before serving task status, email-derived results, exports, metrics, or edit actions. The browser session uses an HTTP-only, same-site cookie that expires after 12 hours; API clients can use an `Authorization: Bearer` header.
+
+If `DAP_WEB_AUTH_TOKEN` is not set, the server generates a temporary high-entropy token at startup and prints it to the server output. Set a stable token before starting the server if you want it to remain the same across restarts:
+
+```sh
+export DAP_WEB_AUTH_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python -m digital_asset_harvester.web.run
+```
+
+Keep this token private and do not commit it to the repository. The web UI is intended for local use; do not expose its port directly to an untrusted network. If remote access is necessary, use HTTPS and a trusted reverse proxy, and protect the proxy and token accordingly.
+
 ### Using the Web UI
 
 1. **Upload**: Navigate to the home page and upload your mbox file
@@ -543,8 +556,8 @@ response times — no extra dependency, the exposition format is rendered
 by the built-in telemetry registry:
 
 ```sh
-# Scrape endpoint (Prometheus uses Accept: text/plain)
-curl -H 'Accept: text/plain' http://localhost:8000/metrics
+# Scrape endpoint (Prometheus uses Accept: text/plain); DAP_WEB_AUTH_TOKEN must be set in this shell
+curl -H 'Accept: text/plain' -H "Authorization: Bearer ${DAP_WEB_AUTH_TOKEN}" http://localhost:8000/metrics
 ```
 
 Series emitted:

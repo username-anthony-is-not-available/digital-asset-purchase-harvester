@@ -1,11 +1,10 @@
 import re
 
-import pytest
 from playwright.sync_api import Page, expect
 
 
-def test_auto_asset_id_update(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_auto_asset_id_update(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"
@@ -35,8 +34,8 @@ def test_auto_asset_id_update(page: Page, live_server_url):
     expect(coinbase_row.locator(".view-aid")).to_have_text("ethereum")
 
 
-def test_reject_record(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_reject_record(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"
@@ -58,8 +57,8 @@ def test_reject_record(page: Page, live_server_url):
     expect(page.locator("#progress-text")).to_contain_text("0 / 1 Approved (excluding rejected)")
 
 
-def test_batch_reject(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_batch_reject(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"
@@ -81,8 +80,8 @@ def test_batch_reject(page: Page, live_server_url):
     expect(page.locator("#progress-text")).to_contain_text("0 / 0 Approved (excluding rejected)")
 
 
-def test_hide_rejected_filter(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_hide_rejected_filter(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"

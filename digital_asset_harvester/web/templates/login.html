@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Unlock Digital Asset Purchase Harvester</title>
+    <link rel="stylesheet" type="text/css" href="/static/styles.css">
+    <style>
+        .login-card { max-width: 34rem; margin: 3rem auto; padding: 2rem; background: #fff; border: 1px solid #ddd; border-radius: 8px; }
+        .login-card label { display: block; margin: 1rem 0 0.4rem; font-weight: 600; }
+        .login-card input[type="password"] { box-sizing: border-box; width: 100%; padding: 0.7rem; }
+        .login-error { color: #a11; }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <section class="login-card">
+            <h1>Unlock the Harvester</h1>
+            <p>Enter the web access token shown in the server startup output.</p>
+            {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+            <form action="/auth/login" method="post">
+                <input type="hidden" name="next" value="{{ next }}">
+                <label for="auth-token">Web access token</label>
+                <input id="auth-token" name="token" type="password" autocomplete="current-password" required autofocus>
+                <button type="submit">Unlock</button>
+            </form>
+        </section>
+    </main>
+</body>
+</html>

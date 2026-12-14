@@ -1,9 +1,13 @@
-import pytest
 from playwright.sync_api import Page, expect
 
 
-def test_homepage(page: Page, live_server_url):
+def test_unauthenticated_homepage_redirects_to_login(page: Page, live_server_url):
     page.goto(live_server_url)
+    expect(page.locator("#auth-token")).to_be_visible()
+
+
+def test_homepage(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Check for the main heading
     heading = page.locator("h1")
@@ -22,8 +26,8 @@ def test_homepage(page: Page, live_server_url):
     expect(submit_button).to_be_visible()
 
 
-def test_upload_file_and_get_results(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_upload_file_and_get_results(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload a valid mbox file
     test_mbox_path = "tests/fixtures/test_emails.mbox"
@@ -65,8 +69,8 @@ def test_upload_file_and_get_results(page: Page, live_server_url):
     expect(binance_row).to_contain_text("0.1")
 
 
-def test_confidence_filtering(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_confidence_filtering(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"
@@ -90,8 +94,8 @@ def test_confidence_filtering(page: Page, live_server_url):
     expect(page.locator("tr", has_text="Binance")).to_be_visible()
 
 
-def test_manual_edit(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_manual_edit(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"
@@ -119,8 +123,8 @@ def test_manual_edit(page: Page, live_server_url):
     expect(coinbase_row.locator(".view-amount")).to_have_text("150.00")
 
 
-def test_approve_record(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_approve_record(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"
@@ -141,8 +145,8 @@ def test_approve_record(page: Page, live_server_url):
     expect(page.locator("#progress-text")).to_contain_text("1 / 2 Approved")
 
 
-def test_batch_approve(page: Page, live_server_url):
-    page.goto(live_server_url)
+def test_batch_approve(authenticated_page: Page, live_server_url):
+    page = authenticated_page
 
     # Upload and get to results
     test_mbox_path = "tests/fixtures/test_emails.mbox"

@@ -1,18 +1,36 @@
+import importlib
+import os
 import threading
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 import uvicorn
 
-from digital_asset_harvester.web.api import tasks
-from digital_asset_harvester.web.main import app
+os.environ["DAP_WEB_AUTH_TOKEN"] = "test-only-web-auth-token-" + ("x" * 40)
+
+api_module = importlib.import_module("digital_asset_harvester.web.api")
+auth_module = importlib.import_module("digital_asset_harvester.web.auth")
+main_module = importlib.import_module("digital_asset_harvester.web.main")
+tasks = api_module.tasks
+AUTH_TOKEN = auth_module.AUTH_TOKEN
+app = main_module.app
 
 
 @pytest.fixture(scope="session")
 def live_server_url():
     """Provides the full URL for the running uvicorn server."""
     return "http://localhost:8000"
+
+
+@pytest.fixture
+def authenticated_page(page, live_server_url):
+    """Open a browser session after authenticating with the test-only token."""
+    page.goto(live_server_url)
+    page.locator("#auth-token").fill(AUTH_TOKEN)
+    page.get_by_role("button", name="Unlock").click()
+    page.wait_for_url(f"{live_server_url}/")
+    return page
 
 
 @pytest.fixture(scope="session", autouse=True)
