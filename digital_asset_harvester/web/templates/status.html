@@ -389,6 +389,9 @@
 </head>
 <body>
     <div class="container">
+        <form action="/auth/logout" method="post" style="text-align: right;">
+            <button type="submit">Log out</button>
+        </form>
         <div id="processing-section">
             <h1>Processing your file...</h1>
             <p>Task ID: <span id="task-id">{{ task_id }}</span></p>

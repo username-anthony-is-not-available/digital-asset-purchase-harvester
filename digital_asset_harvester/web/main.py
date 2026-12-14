@@ -1,9 +1,11 @@
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from typing import Optional
+from urllib.parse import quote, urlsplit
 
-from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -11,6 +13,15 @@ from ..telemetry.prometheus import record_http_request, render_prometheus
 from .api import _save_tasks
 from .api import router as api_router
 from .api import tasks
+from .auth import (
+    AUTH_COOKIE_NAME,
+    AUTH_TOKEN,
+    AUTH_TOKEN_GENERATED,
+    SESSION_TTL_SECONDS,
+    create_session_token,
+    verify_auth_token,
+    verify_session_token,
+)
 
 
 @asynccontextmanager
@@ -21,6 +32,11 @@ async def lifespan(app: FastAPI):
     from . import api
 
     api.main_loop = asyncio.get_running_loop()
+    if AUTH_TOKEN_GENERATED:
+        print(
+            "DAP_WEB_AUTH_TOKEN is unset. A temporary web access token was generated; "
+            f"enter this token in the browser login page: {AUTH_TOKEN}"
+        )
 
     modified = False
     now = datetime.now()
@@ -63,6 +79,94 @@ app.mount("/static", StaticFiles(directory="digital_asset_harvester/web/static")
 templates = Jinja2Templates(directory="digital_asset_harvester/web/templates")
 
 app.include_router(api_router, prefix="/api")
+
+
+def _safe_redirect_path(candidate: Optional[str]) -> str:
+    """Only allow local relative paths after successful login."""
+    if not candidate or candidate.startswith("//") or "\\" in candidate or "\r" in candidate or "\n" in candidate:
+        return "/"
+    parsed = urlsplit(candidate)
+    if parsed.scheme or parsed.netloc or not parsed.path.startswith("/"):
+        return "/"
+    return parsed.path + (f"?{parsed.query}" if parsed.query else "")
+
+
+@app.middleware("http")
+async def require_authentication(request: Request, call_next):
+    """Require a signed session before serving user data or accepting API actions."""
+    path = request.url.path
+    if path in {"/login", "/auth/login"} or path.startswith("/static/"):
+        return await call_next(request)
+
+    auth_scheme, _, auth_credential = request.headers.get("authorization", "").partition(" ")
+    has_valid_bearer_token = auth_scheme.lower() == "bearer" and verify_auth_token(auth_credential.strip())
+    if verify_session_token(request.cookies.get(AUTH_COOKIE_NAME)) or has_valid_bearer_token:
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    if path.startswith("/api/"):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Authentication required"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    next_path = request.url.path
+    if request.url.query:
+        next_path += f"?{request.url.query}"
+    response = RedirectResponse(
+        url=f"/login?next={quote(next_path, safe='')}",
+        status_code=303,
+        headers={"Cache-Control": "no-store"},
+    )
+    return response
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    next_path = _safe_redirect_path(request.query_params.get("next"))
+    return templates.TemplateResponse(request, "login.html", {"next": next_path})
+
+
+@app.post("/auth/login")
+async def login(request: Request, token: str = Form(...), next_path: str = Form("/", alias="next")):
+    if not verify_auth_token(token):
+        safe_next = _safe_redirect_path(next_path)
+        return templates.TemplateResponse(
+            request,
+            "login.html",
+            {"next": safe_next, "error": "Invalid access token."},
+            status_code=401,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    response = RedirectResponse(url=_safe_redirect_path(next_path), status_code=303)
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=create_session_token(),
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="strict",
+        path="/",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/auth/logout")
+async def logout(request: Request):
+    response = RedirectResponse(url="/login", status_code=303)
+    response.delete_cookie(
+        key=AUTH_COOKIE_NAME,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="strict",
+        path="/",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.middleware("http")
@@ -112,4 +216,4 @@ def run():
     """Run the Web UI server."""
     import uvicorn
 
-    uvicorn.run("digital_asset_harvester.web.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("digital_asset_harvester.web.main:app", host="127.0.0.1", port=8000, reload=True)
